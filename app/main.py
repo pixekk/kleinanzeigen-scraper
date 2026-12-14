@@ -67,11 +67,17 @@ def run_loop(config: AppConfig, runner: SearchRunner) -> None:
 
     while not shutdown.is_set():
         heartbeat(config.heartbeat_path)
+        paused = runner.backoff.remaining_seconds
+        if paused:
+            log.debug("backing off for another %.1f min", paused / 60)
+            shutdown.wait(min(30.0, paused))
+            continue
+
         now = time.monotonic()
         due = [item for item in schedule if item.next_run <= now]
 
         for item in due:
-            if shutdown.is_set():
+            if shutdown.is_set() or runner.backoff.remaining_seconds:
                 break
             try:
                 runner.run(item.search)

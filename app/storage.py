@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS search_state (
     seeded       INTEGER NOT NULL DEFAULT 0,
     last_error   TEXT
 );
+CREATE TABLE IF NOT EXISTS alert_state (
+    kind       TEXT PRIMARY KEY,
+    last_sent  TEXT,
+    active     INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_seen_last ON seen_ads (search_name, last_seen);
 """
 
@@ -129,6 +134,27 @@ class Storage:
             self._conn.execute("DELETE FROM search_state WHERE search_name = ?", (search_name,))
             self._conn.commit()
             return cursor.rowcount
+
+    def alert_state(self, kind: str) -> tuple[Optional[datetime], bool]:
+        row = self._conn.execute(
+            "SELECT last_sent, active FROM alert_state WHERE kind = ?", (kind,)
+        ).fetchone()
+        if row is None:
+            return None, False
+        last_sent = datetime.fromisoformat(row["last_sent"]) if row["last_sent"] else None
+        return last_sent, bool(row["active"])
+
+    def record_alert(self, kind: str, sent_at: datetime) -> None:
+        self._conn.execute(
+            "INSERT INTO alert_state (kind, last_sent, active) VALUES (?, ?, 1) "
+            "ON CONFLICT(kind) DO UPDATE SET last_sent = excluded.last_sent, active = 1",
+            (kind, sent_at.isoformat(timespec="seconds")),
+        )
+        self._conn.commit()
+
+    def clear_alert(self, kind: str) -> None:
+        self._conn.execute("UPDATE alert_state SET active = 0 WHERE kind = ?", (kind,))
+        self._conn.commit()
 
     def close(self) -> None:
         self._conn.close()

@@ -25,6 +25,16 @@ class SmtpConfig(BaseModel):
         return self
 
 
+class AlertConfig(BaseModel):
+    recipients: list[str] = Field(default_factory=list)
+    min_interval_hours: float = 12
+
+    @model_validator(mode="after")
+    def drop_empty_recipients(self) -> "AlertConfig":
+        self.recipients = [r.strip() for r in self.recipients if r and r.strip()]
+        return self
+
+
 class KeywordFilter(BaseModel):
     all_of: list[str] = Field(default_factory=list)
     any_of: list[str] = Field(default_factory=list)
@@ -116,6 +126,8 @@ class AppConfig(BaseModel):
     recipients: list[str] = Field(default_factory=list)
     smtp: SmtpConfig
     searches: list[SearchConfig]
+    alerts: AlertConfig = Field(default_factory=AlertConfig)
+    block_backoff_minutes: int = Field(default=60, ge=0)
     database_path: Path = Path("data/scanner.db")
     heartbeat_path: Path = Path("data/heartbeat")
     user_agent: str = (
@@ -211,6 +223,8 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
         recipients=recipients,
         smtp=SmtpConfig(**smtp),
         searches=[SearchConfig(**s) for s in searches],
+        alerts=AlertConfig(**(raw.get("alerts") or {})),
+        block_backoff_minutes=int(raw.get("block_backoff_minutes", 60)),
         database_path=Path(os.getenv("DATABASE_PATH", raw.get("database_path", "data/scanner.db"))),
         heartbeat_path=Path(os.getenv("HEARTBEAT_PATH", raw.get("heartbeat_path", "data/heartbeat"))),
         user_agent=raw.get("user_agent") or AppConfig.model_fields["user_agent"].default,

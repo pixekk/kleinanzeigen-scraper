@@ -6,7 +6,7 @@ import time
 from typing import Optional
 
 import httpx
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +17,12 @@ class FetchError(RuntimeError):
 
 class BlockedError(FetchError):
     pass
+
+
+def is_retryable(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.TransportError):
+        return True
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.is_server_error
 
 
 class Fetcher:
@@ -60,7 +66,7 @@ class Fetcher:
         self._last_request = time.monotonic()
 
     @retry(
-        retry=retry_if_exception_type((httpx.TransportError, httpx.HTTPStatusError)),
+        retry=retry_if_exception(is_retryable),
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=5, min=5, max=60),
         reraise=True,

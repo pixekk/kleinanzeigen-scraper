@@ -16,6 +16,11 @@ smtp:
 
 log_level: INFO
 request_delay_seconds: 3    # pause between two requests
+block_backoff_minutes: 60   # pause all searches after a block, doubled per further block (max. 6 h)
+
+alerts:
+  recipients: ["${ALERT_TO}"]   # empty or unset: no alert mails
+  min_interval_hours: 12        # at most one alert mail per kind within this window
 
 # Applies to all searches, overridable per search
 defaults:

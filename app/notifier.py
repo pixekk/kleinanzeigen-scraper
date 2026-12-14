@@ -16,6 +16,13 @@ from .models import Listing
 
 log = logging.getLogger(__name__)
 
+FALLBACK_MSGID_DOMAIN = "kleinanzeigen-scanner.local"
+
+
+def message_id_domain(address: str) -> str:
+    _, at, domain = address.rpartition("@")
+    return domain if at and domain else FALLBACK_MSGID_DOMAIN
+
 
 @dataclass
 class MailEntry:
@@ -159,15 +166,18 @@ class EmailNotifier:
                 server.login(cfg.user, cfg.password)
             server.send_message(message)
 
-    def _build(self, subject: str, recipients: Iterable[str], text: str, html_body: str) -> EmailMessage:
+    def _build(
+        self, subject: str, recipients: Iterable[str], text: str, html_body: Optional[str] = None
+    ) -> EmailMessage:
         message = EmailMessage()
         message["Subject"] = subject
         message["From"] = formataddr((self.config.from_name, self.config.from_address))
         message["To"] = ", ".join(recipients)
         message["Date"] = formatdate(localtime=True)
-        message["Message-ID"] = make_msgid(domain="kleinanzeigen-scanner.local")
+        message["Message-ID"] = make_msgid(domain=message_id_domain(self.config.from_address))
         message.set_content(text)
-        message.add_alternative(html_body, subtype="html")
+        if html_body:
+            message.add_alternative(html_body, subtype="html")
         return message
 
     def send_results(self, search: SearchConfig, listings: list[Listing], search_url: str) -> None:
@@ -182,6 +192,10 @@ class EmailNotifier:
         )
         self._send(message)
         log.info("mail sent to %s (%d listings)", ", ".join(search.recipients), len(listings))
+
+    def send_alert(self, recipients: list[str], subject: str, body: str) -> None:
+        self._send(self._build(subject, recipients, body))
+        log.info("alert mail sent to %s: %s", ", ".join(recipients), subject)
 
     def send_test(self, recipients: list[str]) -> None:
         message = self._build(

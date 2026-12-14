@@ -18,6 +18,8 @@ new matches. Runs as an endless loop inside the container – no cron, no extern
 - SQLite dedup: every listing is reported exactly once; optionally again on a price drop
 - First run collects silently (no flood of mail), only real new listings afterwards
 - HTML mail with image, price, location, timestamp and direct link
+- Alert mail when searches keep failing or stop finding listings, and a pause of all searches
+  when the site starts blocking
 
 No Kleinanzeigen account is needed – the search results are publicly available.
 
@@ -207,17 +209,41 @@ description and shows `≈ 4 €/unit (estimated)` in the mail:
 `max_unit_price` only drops a listing if a price from 1. or 2. was found and even the cheapest one
 is above the limit. Estimates from 3. and listings without any per-unit hint always pass.
 
+## Global settings: alerts and block backoff
+
+```yaml
+block_backoff_minutes: 60      # pause after a block (HTTP 403/429/503), 0 = no pause
+alerts:
+  recipients: ["${ALERT_TO}"]  # empty or unset: no alert mails
+  min_interval_hours: 12       # at most one alert mail per kind within this window
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `block_backoff_minutes` | `60` | after a block, **all** searches pause for this long (they share one IP). Each further block doubles the pause, capped at 6 hours; a successful run resets it |
+| `alerts.recipients` | `[]` | recipients of alert mails; no alert mails when empty |
+| `alerts.min_interval_hours` | `12` | throttle per alert kind, stored in the database so it survives restarts |
+
+A plain-text mail `[Kleinanzeigen] ALERT: …` is sent when
+
+- every active search returned 0 listings for 3 runs in a row (markup or decoding changed), or
+- one search failed 3 times in a row (block, fetch error or result mail could not be sent).
+
+Once the problem is gone, a single `[Kleinanzeigen] RECOVERED: …` mail follows. A failing alert
+mail is only logged and never stops the scanner. `--dry-run` sends no alert mails.
+
 ## Structure
 
 ```
 app/
   main.py       CLI + endless loop with scheduler and signal handling
   runner.py     one search run: fetch, filter, store, mail
+  alerts.py     block backoff and throttled alert mails
   scraper.py    URL building and HTML parsing
   fetcher.py    HTTP client with throttling, retry and block detection
   filters.py    price, negotiable-price, keyword and unit-price logic
   insights.py   highlight labels and unit price estimate
-  storage.py    SQLite (seen listings, run state)
+  storage.py    SQLite (seen listings, run state, alert state)
   notifier.py   SMTP sending, HTML and text mail
   config.py     load and validate YAML from CONFIG_YAML or a file
 config/searches.example.yaml
@@ -230,8 +256,11 @@ tests/          unit tests, including a fixture of a real result page
   without an extra request. `fetch_details: true` additionally loads the listing page –
   only needed if Kleinanzeigen ever truncates the text in the list.
 - The interval is deliberately limited to a minimum of 5 minutes, with a 3–4.5 second pause
-  between individual requests. On HTTP 403/429 the scanner pauses the affected search until
-  the next interval and logs it.
+  between individual requests. On HTTP 403/429/503 the scanner pauses every search for
+  `block_backoff_minutes` (see above). Server errors (5xx) and network errors are retried up
+  to 3 times, other HTTP errors such as 404/410 are not.
+- If a listing page cannot be loaded with `fetch_details: true`, the listing is skipped and
+  checked again in the next run instead of being stored without its full text.
 - Multiple `queries` mean multiple requests per run (one request per term and page).
 - If Kleinanzeigen changes its HTML, the extractors in `app/scraper.py` are the only place
   that needs updating; `tests/fixtures/srp_sample.html` contains a real result page as a
