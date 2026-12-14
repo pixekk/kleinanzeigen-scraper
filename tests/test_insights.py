@@ -131,6 +131,33 @@ def test_stated_price_preferred_over_listing_price():
     assert unit_price.display == "≈ 3–5 €/unit (estimated)"
 
 
+def test_shipping_price_is_not_a_unit_price():
+    listing = make_listing(price=20, price_text="20 €", description="10 Flaschen Createx, Versand je 5 €")
+    unit_price = estimate_unit_price(listing)
+    assert unit_price is not None
+    assert not unit_price.certain
+    assert unit_price.low == pytest.approx(2)
+    assert check_listing(listing, make_search(max_unit_price=4))
+
+
+def test_shipping_does_not_hide_real_unit_price():
+    unit_price = estimate_unit_price(make_listing(description="je 3,50 €, Versand 4,99 €"))
+    assert unit_price.certain
+    assert (unit_price.low, unit_price.high) == (3.5, 3.5)
+
+
+def test_shipping_bundle_is_ignored():
+    listing = make_listing(price=None, price_type=PriceType.NONE, price_text="", description="Porto: 2 Stück für 9 €")
+    assert estimate_unit_price(listing) is None
+
+
+def test_quantity_with_volume():
+    unit_price = estimate_unit_price(make_listing(price=15, price_text="15 €", description="3x 60ml Createx"))
+    assert unit_price is not None
+    assert not unit_price.certain
+    assert unit_price.low == pytest.approx(5)
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -138,6 +165,7 @@ def test_stated_price_preferred_over_listing_price():
         dict(price=1, price_text="1 €", description="12 Flaschen"),
         dict(price=None, price_type=PriceType.NONE, price_text="", description="12 Flaschen"),
         dict(description="Format 60 x 40 cm"),
+        dict(description="Leinwand 30x40 cm"),
         dict(description="1.200 € Neupreis, Düse 0,3 mm"),
         dict(description="Flaschen je 60 ml"),
     ],

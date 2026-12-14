@@ -112,7 +112,7 @@ class SearchRunner:
             return 0
 
         self.track_empty_run(search, len(listings))
-        seeding =search.seed_on_first_run and not self.storage.is_seeded(search.name)
+        seeding = search.seed_on_first_run and not self.storage.is_seeded(search.name)
         matches: list[Listing] = []
 
         for listing in listings:
