@@ -1,4 +1,4 @@
-httpx[http2]==0.28.1
+httpx[http2,brotli]==0.28.1
 beautifulsoup4==4.13.4
 lxml==5.4.0
 pydantic==2.11.7

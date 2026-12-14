@@ -20,11 +20,18 @@ class BlockedError(FetchError):
 
 
 class Fetcher:
-    def __init__(self, user_agent: str, delay_seconds: float = 3.0, timeout_seconds: float = 30.0) -> None:
+    def __init__(
+        self,
+        user_agent: str,
+        delay_seconds: float = 3.0,
+        timeout_seconds: float = 30.0,
+        transport: Optional[httpx.BaseTransport] = None,
+    ) -> None:
         self.delay_seconds = delay_seconds
         self._last_request = 0.0
         self._client = httpx.Client(
             http2=True,
+            transport=transport,
             follow_redirects=True,
             timeout=timeout_seconds,
             headers={
@@ -68,9 +75,12 @@ class Fetcher:
         return response
 
     def get_html(self, url: str, referer: Optional[str] = None) -> str:
+        return self.get(url, referer).text
+
+    def get(self, url: str, referer: Optional[str] = None) -> httpx.Response:
         log.debug("GET %s", url)
         try:
-            return self._request(url, referer).text
+            return self._request(url, referer)
         except BlockedError:
             raise
         except httpx.HTTPStatusError as exc:

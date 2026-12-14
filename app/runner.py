@@ -12,6 +12,13 @@ from .storage import Storage
 
 log = logging.getLogger(__name__)
 
+EMPTY_RUN_ALERT_THRESHOLD = 3
+
+
+def looks_like_html(text: str) -> bool:
+    head = text[:4096].lower()
+    return "<html" in head or "<body" in head or "<!doctype html" in head
+
 
 class SearchRunner:
     def __init__(
@@ -27,6 +34,18 @@ class SearchRunner:
         self.fetcher = fetcher
         self.notifier = notifier
         self.dry_run = dry_run
+        self.empty_runs: dict[str, int] = {}
+
+    def track_empty_run(self, search: SearchConfig, listing_count: int) -> None:
+        self.empty_runs[search.name] = 0 if listing_count else self.empty_runs.get(search.name, 0) + 1
+        streaks = [self.empty_runs.get(s.name, 0) for s in self.config.active_searches]
+        if min(streaks, default=0) >= EMPTY_RUN_ALERT_THRESHOLD:
+            log.error(
+                "all %d active search(es) returned 0 listings for at least %d runs in a row - "
+                "the site markup or response decoding has probably changed",
+                len(streaks),
+                min(streaks),
+            )
 
     def collect(self, search: SearchConfig) -> tuple[list[Listing], str]:
         collected: list[Listing] = []
@@ -38,8 +57,19 @@ class SearchRunner:
             target_url = build_search_url(search, 1, query, url)
             for page in range(1, search.max_pages + 1):
                 page_url = build_search_url(search, page, query, url)
-                html = self.fetcher.get_html(page_url, referer=target_url if page > 1 else None)
+                response = self.fetcher.get(page_url, referer=target_url if page > 1 else None)
+                html = response.text
                 page_listings = parse_listings(html)
+                if not page_listings and not looks_like_html(html):
+                    log.warning(
+                        "[%s] page %d returned no listings and the body does not look like HTML "
+                        "(Content-Encoding: %s, Content-Type: %s) - response may not be decoded: %s",
+                        search.name,
+                        page,
+                        response.headers.get("content-encoding", "-"),
+                        response.headers.get("content-type", "-"),
+                        page_url,
+                    )
                 log.debug(
                     "[%s] %s page %d -> %d listings",
                     search.name,
@@ -81,7 +111,8 @@ class SearchRunner:
             self.storage.record_run(search.name, str(exc))
             return 0
 
-        seeding = search.seed_on_first_run and not self.storage.is_seeded(search.name)
+        self.track_empty_run(search, len(listings))
+        seeding =search.seed_on_first_run and not self.storage.is_seeded(search.name)
         matches: list[Listing] = []
 
         for listing in listings:
