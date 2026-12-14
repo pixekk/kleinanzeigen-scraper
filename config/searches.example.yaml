@@ -52,6 +52,23 @@ searches:
       none_of: [defekt, wasserschaden]
     notify_on_price_drop: true
 
+  # Title-only filters, highlight badges and a per-unit price limit
+  - name: Airbrush-Farben
+    queries: [airbrush farben, aero color, createx]
+    price_max: 80
+    fetch_details: true
+    max_unit_price: 5       # only applied when a per-unit price is stated in the text
+    keywords:
+      title_none_of: [pistole, kompressor, schablone]   # checked against the title only
+    highlight:              # badges in the mail, not a filter
+      - label: Priorität
+        any_of: [fluo, neon, pearl, perlmutt, metallic, opaque, "wicked detail"]
+      - label: frostfrei/gut verpackt
+        any_of: [frostfrei, "gut verpackt"]
+      - label: schon vorhanden
+        any_of: ["payne's grey", "fluo yellow", platinum, "4011"]
+        dim: true           # grey badge, no sorting or subject count
+
   # Ready-made browser URLs instead of search terms
   - name: Custom URLs
     enabled: false

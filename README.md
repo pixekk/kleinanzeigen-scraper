@@ -158,11 +158,54 @@ docker compose run --rm scanner python -m pytest
 | `keywords.all_of` | `[]` | every term must be present |
 | `keywords.any_of` | `[]` | at least one term must be present |
 | `keywords.none_of` | `[]` | none of these terms may be present |
+| `keywords.title_any_of` | `[]` | at least one term must be in the title |
+| `keywords.title_none_of` | `[]` | none of these terms may be in the title |
+| `highlight` | `[]` | labels shown as badges in the mail (see below), not a filter |
+| `max_unit_price` | – | drop listings whose per-unit price is reliably above this (see below) |
 | `fetch_details` | `false` | also load the listing page (see Notes) |
 | `max_pages` | `1` | result pages per search term (~25 listings per page) |
 | `max_new_per_run` | `25` | upper limit of matches per mail |
 | `seed_on_first_run` | `true` | first run sends no mail |
 | `notify_on_price_drop` | `false` | report a known listing again if the price drops |
+
+### Title-only keywords
+
+`keywords.none_of` and `keywords.any_of` look at the whole text: title, description and, with
+`fetch_details`, the full listing page. That is often too broad: a paint set whose description
+says "fits airbrush gun / 0.3 nozzle" would be dropped by `none_of: [pistole]`.
+`title_none_of` and `title_any_of` only look at the title, with the same case and umlaut
+handling. All keyword lists can be combined.
+
+### Highlights
+
+```yaml
+highlight:
+  - label: Priorität
+    any_of: [fluo, neon, pearl, perlmutt, metallic, opaque, "wicked detail"]
+  - label: frostfrei/gut verpackt
+    any_of: [frostfrei, "gut verpackt"]
+  - label: schon vorhanden
+    any_of: ["payne's grey", "fluo yellow", "4011"]
+    dim: true
+```
+
+Each label whose terms occur anywhere in the listing text is shown as a badge in the HTML and
+text mail. Listings with at least one regular (non-`dim`) label are sorted first, and the subject
+counts them per label, e.g. `[Kleinanzeigen] 3 new matches (1× Priorität) – Airbrush-Farben`.
+`dim: true` labels are shown in grey and neither sort nor count.
+
+### Unit price estimate
+
+For listings that sell several items, the scanner looks for per-unit prices in the title and
+description and shows `≈ 4 €/unit (estimated)` in the mail:
+
+1. stated prices such as `je 4 €`, `3,50 € pro Flasche`, `5€/Stk`, `pro Stück EUR 2`, `Stückpreis 3 €`
+2. bundle prices such as `12 Flaschen für 30 €` or `10 Stück zusammen 25 EUR`
+3. otherwise the listing price divided by a quantity like `12 Flaschen`, `8x` or `10 Stück`
+   (listing prices of 1 € are treated as placeholders and ignored)
+
+`max_unit_price` only drops a listing if a price from 1. or 2. was found and even the cheapest one
+is above the limit. Estimates from 3. and listings without any per-unit hint always pass.
 
 ## Structure
 
@@ -172,7 +215,8 @@ app/
   runner.py     one search run: fetch, filter, store, mail
   scraper.py    URL building and HTML parsing
   fetcher.py    HTTP client with throttling, retry and block detection
-  filters.py    price, negotiable-price and keyword logic
+  filters.py    price, negotiable-price, keyword and unit-price logic
+  insights.py   highlight labels and unit price estimate
   storage.py    SQLite (seen listings, run state)
   notifier.py   SMTP sending, HTML and text mail
   config.py     load and validate YAML from CONFIG_YAML or a file

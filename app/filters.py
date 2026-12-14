@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .config import SearchConfig
+from .insights import estimate_unit_price, format_euro
 from .models import Listing, PriceType
 from .scraper import normalize
 
@@ -50,6 +51,15 @@ def check_keywords(listing: Listing, search: SearchConfig) -> FilterResult:
     if not keywords.is_active:
         return MATCH
 
+    title = normalize(listing.title)
+
+    if keywords.title_any_of and not any(normalize(term) in title for term in keywords.title_any_of):
+        return FilterResult(False, "none of the optional title terms found")
+
+    blocked_in_title = [term for term in keywords.title_none_of if normalize(term) in title]
+    if blocked_in_title:
+        return FilterResult(False, f"blocked title term(s): {', '.join(blocked_in_title)}")
+
     haystack = normalize(listing.searchable_text)
 
     missing = [term for term in keywords.all_of if normalize(term) not in haystack]
@@ -69,7 +79,19 @@ def check_keywords(listing: Listing, search: SearchConfig) -> FilterResult:
 def needs_detail_page(listing: Listing, search: SearchConfig) -> bool:
     if not search.fetch_details or listing.detail_description:
         return False
-    return search.keywords.is_active
+    return bool(search.keywords.uses_full_text or search.highlight or search.max_unit_price is not None)
+
+
+def check_unit_price(listing: Listing, search: SearchConfig) -> FilterResult:
+    if search.max_unit_price is None:
+        return MATCH
+    unit_price = estimate_unit_price(listing)
+    if unit_price is None or not unit_price.certain or unit_price.low <= search.max_unit_price:
+        return MATCH
+    return FilterResult(
+        False,
+        f"unit price {format_euro(unit_price.low)} above maximum {format_euro(search.max_unit_price)}",
+    )
 
 
 def check_listing(listing: Listing, search: SearchConfig) -> FilterResult:
@@ -78,7 +100,10 @@ def check_listing(listing: Listing, search: SearchConfig) -> FilterResult:
     price_result = check_price(listing, search)
     if not price_result:
         return price_result
-    return check_keywords(listing, search)
+    keyword_result = check_keywords(listing, search)
+    if not keyword_result:
+        return keyword_result
+    return check_unit_price(listing, search)
 
 
 def price_dropped(listing: Listing, previous_price: Optional[int]) -> bool:

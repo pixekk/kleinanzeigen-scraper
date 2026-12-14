@@ -29,10 +29,22 @@ class KeywordFilter(BaseModel):
     all_of: list[str] = Field(default_factory=list)
     any_of: list[str] = Field(default_factory=list)
     none_of: list[str] = Field(default_factory=list)
+    title_any_of: list[str] = Field(default_factory=list)
+    title_none_of: list[str] = Field(default_factory=list)
+
+    @property
+    def uses_full_text(self) -> bool:
+        return bool(self.all_of or self.any_of or self.none_of)
 
     @property
     def is_active(self) -> bool:
-        return bool(self.all_of or self.any_of or self.none_of)
+        return bool(self.uses_full_text or self.title_any_of or self.title_none_of)
+
+
+class HighlightRule(BaseModel):
+    label: str
+    any_of: list[str] = Field(min_length=1)
+    dim: bool = False
 
 
 class SearchConfig(BaseModel):
@@ -61,6 +73,8 @@ class SearchConfig(BaseModel):
 
     keywords: KeywordFilter = Field(default_factory=KeywordFilter)
     fetch_details: bool = False
+    highlight: list[HighlightRule] = Field(default_factory=list)
+    max_unit_price: Optional[float] = None
 
     max_pages: int = 1
     max_new_per_run: int = 25
